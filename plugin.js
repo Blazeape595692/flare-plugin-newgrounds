@@ -698,7 +698,10 @@ function favouriteInfo(page) {
   var urls;
   try { urls = JSON.parse(m[2]); } catch (_) { return null; }
   var store = httpsUrl(urls.store), destroy = httpsUrl(urls.destroy);
-  if (!store || !destroy || store.indexOf(ORIGIN + "/") !== 0 || destroy.indexOf(ORIGIN + "/") !== 0) return null;
+  // These requests carry your session and security token, so only Newgrounds'
+  // favourites endpoint is accepted, whatever else the page contains.
+  var FAVE = /^https:\/\/www\.newgrounds\.com\/favorites\/[a-z]{1,20}\/[A-Za-z0-9_-]{1,64}\/favorite$/;
+  if (!store || !destroy || !FAVE.test(store) || !FAVE.test(destroy)) return null;
   var cls = textOf(page, new RegExp('class="([^"]*)"\\s+id="' + m[1] + '"')) || textOf(page, new RegExp('id="' + m[1] + '"[^>]*class="([^"]*)"'));
   return { store: store, destroy: destroy, active: /(^|\s)active(\s|$)/.test(cls) };
 }
