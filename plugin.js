@@ -592,7 +592,6 @@ function cardPost(path, attrs, chunk, context) {
   var description = decode(textOf(chunk, /<div class="detail-description">([\s\S]*?)<\/div>/));
   var score = textOf(chunk, /title="Score: ([0-9.]+)\/5\.00"/);
   var meta = [];
-  if (score) meta.push("★ " + score);
   (chunk.match(/<dd>([\s\S]*?)<\/dd>/g) || []).forEach(function (dd) {
     var t = decode(dd.replace(/<[^>]+>/g, "")).trim();
     if (t && meta.length < 5) meta.push(t);
@@ -609,6 +608,8 @@ function cardPost(path, attrs, chunk, context) {
     sensitive: /rated-a\b|ngicon-small-rated-a\b/.test(chunk),
   };
   if (author) post.author = userProfile(author, null, context);
+  var chip = ratingChip(score, 0);
+  if (chip) post.emojiReactions = [chip];
   if (image) {
     var media = { id: path + "#cover", type: "image", url: image };
     if (title) media.description = title;
@@ -616,6 +617,16 @@ function cardPost(path, attrs, chunk, context) {
     post.media.push(media);
   }
   return post;
+}
+
+// A submission's score as a star chip (like a reaction), e.g. "⭐ 4.30" with the vote
+// count when known. Voting needs a chosen score, so the chip isn't tappable.
+function ratingChip(score, votes) {
+  var value = Number(score);
+  if (!Number.isFinite(value) || value <= 0 || value > 5) return null;
+  var chip = { name: "\u2B50 " + value.toFixed(2), isUnicode: true, enabled: false };
+  if (Number.isFinite(votes) && votes > 0) chip.count = Math.floor(votes);
+  return chip;
 }
 
 // Signed-in timelines get a like (favourite) button on movies, games, art and audio.
@@ -685,6 +696,10 @@ async function fetchDetail(context, key, loaded) {
     if (!post.media.length && cover) post.media.push({ id: path + "#cover", type: "image", url: cover });
   }
   post.media = post.media.slice(0, 100);
+  // The page's rating is out of 10; Newgrounds shows it as stars out of 5.
+  var rating = Number(itemprop(page, "ratingValue"));
+  var chip = Number.isFinite(rating) && rating > 0 ? ratingChip((rating / 2).toFixed(2), Number(itemprop(page, "ratingCount"))) : null;
+  if (chip) post.emojiReactions = [chip];
   var fave = cookies ? favouriteInfo(page) : null;
   if (fave) post.actions = [{ action: fave.active ? "Unfavourite" : "Favourite", active: fave.active }];
   return post;
