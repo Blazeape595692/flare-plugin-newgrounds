@@ -38,6 +38,11 @@ A [Flare](https://github.com/flaresocialapp/Flare) plugin for browsing [Newgroun
    cookie, which Flare also saves, so you stay signed in after the short session ends.
    If you signed in without it and keep getting asked to sign in again, remove the
    account and add it again with Remember Me ticked.
+   (Newgrounds' cookies are `newgrounds_session` and `ng_remember`; versions before 0.4.12
+   didn't ask Flare for them, so sign in again after updating.)
+   Favouriting also needs the session from when you signed in: Flare doesn't let plugins
+   keep the replacement session Newgrounds hands out, so if Newgrounds drops it after a
+   long break, favouriting asks you to sign in again while reading keeps working.
 
    Or choose **Browse without signing in** and just enter your username: read-only, no
    favouriting.
