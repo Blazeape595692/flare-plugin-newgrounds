@@ -59,8 +59,20 @@ defineFlareSocialPlugin(guardPlugin("Newgrounds", withOpenLinks("Newgrounds", {
     async detect(request, context) {
       var origin = String(request.origin || context.origin);
       var host = origin.replace(/^https:\/\//i, "").replace(/\/+$/, "").toLowerCase();
-      if (host !== "www.newgrounds.com") return { match: "none", canonicalOrigin: origin };
-      return { match: "exact", canonicalOrigin: origin, software: "Newgrounds", instance: { domain: host, title: "Newgrounds" } };
+      if (host === "www.newgrounds.com") {
+        return { match: "exact", canonicalOrigin: origin, software: "Newgrounds", instance: { domain: host, title: "Newgrounds" } };
+      }
+      // A profile address (<you>.newgrounds.com) works too, and lets the plugin show
+      // your favourites, which only exist there. Check it's really a profile.
+      var user = profileUser(origin);
+      if (!user) return { match: "none", canonicalOrigin: origin };
+      try {
+        var page = await flare.http.request({ url: origin + "/", headers: { Accept: "text/html" }, timeoutMillis: 8000 });
+        if (page.status !== 200 || !/class="user-header-name"/.test(String(page.body || ""))) return { match: "none", canonicalOrigin: origin };
+      } catch (_) {
+        return { match: "none", canonicalOrigin: origin };
+      }
+      return { match: "exact", canonicalOrigin: origin, software: "Newgrounds", instance: { domain: host, title: "Newgrounds (" + user + ")" } };
     },
   },
 
@@ -79,6 +91,11 @@ defineFlareSocialPlugin(guardPlugin("Newgrounds", withOpenLinks("Newgrounds", {
         var page = String((await send(context, "/social", false, cookies)).body || "");
         var user = activeUser(page);
         if (!user) return { type: "pending" }; // not signed in yet
+        var owner = profileUser(context.origin);
+        if (owner && owner !== String(user.name).toLowerCase()) {
+          validationError("You signed in as " + user.name + ", but this account is for " + owner +
+            ".newgrounds.com. Add the account with your own profile address, or sign in as " + owner + ".");
+        }
         var profile = userProfile(user.name, user.avatar, context);
         return {
           type: "success",
@@ -95,7 +112,7 @@ defineFlareSocialPlugin(guardPlugin("Newgrounds", withOpenLinks("Newgrounds", {
     browse: {
       async begin(request, context) {
         requireNgOrigin(context.origin);
-        var name = cleanHandle((request.values || {}).username);
+        var name = cleanHandle((request.values || {}).username) || profileUser(context.origin);
         if (!name) validationError("Enter your Newgrounds username");
         var profile = await findUser(context, name);
         if (!profile) validationError("No Newgrounds user is called \"" + name + "\"");
@@ -181,15 +198,24 @@ defineFlareSocialPlugin(guardPlugin("Newgrounds", withOpenLinks("Newgrounds", {
         if (!profile) notFound("Newgrounds user not found");
         return profile;
       },
-      // Only in personal builds (tools/build_personal.py): your favourites live on
-      // <you>.newgrounds.com, which a plugin may only reach if its manifest names it.
       async timeline(request, context) {
         if (PROFILE_TABS[request.tabId]) {
           return userSubmissions(context, String(request.profile && request.profile.id || ""), PROFILE_TABS[request.tabId], request.page);
         }
         if (request.tabId !== "faves") unsupported("Unknown Newgrounds profile tab");
+        // Favourites live on <you>.newgrounds.com, which the plugin may only reach when
+        // that's the account's address. Accounts added as www.newgrounds.com get a note.
         var own = String(request.profile && request.profile.id || "").toLowerCase();
         if (!own || own !== String(context.accountId || "").toLowerCase()) return { items: [], endReached: true };
+        if (profileUser(context.origin) !== own) {
+          return { items: [{ type: "post", post: {
+            key: { id: "note:faves", host: originHost(context.origin) },
+            createdAt: new Date(0).toISOString(),
+            content: { format: "html", value: "<p>To see your favourites here, add this account with your profile address (" +
+              esc(own) + ".newgrounds.com) as the server instead of www.newgrounds.com. Newgrounds only lists favourites there.</p>" },
+            detailType: "unknown",
+          } }], endReached: true };
+        }
         return favesPage(context, own);
       },
     },
@@ -337,8 +363,8 @@ async function userSubmissions(context, user, type, page) {
 var FAVE_TYPES = ["art", "movies", "audio", "games"];
 
 async function favesPage(context, user) {
-  if (!/^[a-z0-9_-]{1,64}$/.test(user)) notFound("Unknown Newgrounds user");
-  var origin = "https://" + user + ".newgrounds.com";
+  if (profileUser(context.origin) !== user) notFound("Unknown Newgrounds user");
+  var origin = String(context.origin).replace(/\/+$/, "");
   var cookies = await accountCookies(context);
   var pages = await Promise.all(FAVE_TYPES.map(function (type) {
     return userPage(origin, "/favorites/" + type, cookies).then(function (html) { return parseFaves(html, context); },
@@ -963,7 +989,8 @@ function parseUsers(html, context) {
 function userProfile(name, avatar, context) {
   var profile = {
     key: { id: name.toLowerCase(), host: originHost(context.origin) },
-    handle: "@" + name,
+    // Always shown as name@www.newgrounds.com, whichever address the account uses.
+    handle: "@" + name + "@www.newgrounds.com",
     displayName: name,
     url: "https://" + name.toLowerCase() + ".newgrounds.com/",
   };
@@ -979,7 +1006,16 @@ function cleanHandle(value) {
 // ------------------------------------------------------------------- HTTP
 
 function requireNgOrigin(origin) {
-  if (origin !== ORIGIN) validationError("Use www.newgrounds.com as the server address");
+  if (origin !== ORIGIN && !profileUser(origin)) {
+    validationError("Use www.newgrounds.com (or your profile address, like you.newgrounds.com) as the server");
+  }
+}
+
+/** The username in a profile address (https://name.newgrounds.com), or null. */
+function profileUser(origin) {
+  var m = /^https:\/\/([a-z0-9_-]{1,64})\.newgrounds\.com$/i.exec(String(origin || "").replace(/\/+$/, ""));
+  if (!m || m[1].toLowerCase() === "www") return null;
+  return m[1].toLowerCase();
 }
 
 async function getJson(context, path) {

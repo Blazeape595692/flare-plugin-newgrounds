@@ -3,11 +3,13 @@
   "schemaVersion": 1,
   "apiVersion": 1,
   "id": "dev.flareplugins.newgrounds",
-  "version": "0.4.13",
+  "version": "0.4.14",
   "name": "Newgrounds",
   "description": "Browse Newgrounds movies, games, art and audio in Flare, and favourite when signed in",
   "permissions": {
-    "mediaNetwork": true
+    "mediaNetwork": true,
+    "authOrigins": ["https://www.newgrounds.com"],
+    "httpOrigins": ["https://www.newgrounds.com"]
   },
   "platform": {
     "id": "Newgrounds",
@@ -21,12 +23,12 @@
         "id": "browser",
         "interaction": "WebCookie",
         "title": "Sign in on Newgrounds",
-        "description": "Add the account with www.newgrounds.com as the server. Log in on Newgrounds' own page and tick Remember Me, so you stay signed in; Flare keeps the session so you can favourite.",
+        "description": "Add the account with your profile address (you.newgrounds.com) as the server to also see your favourites, or with www.newgrounds.com. Log in on Newgrounds' own page and tick Remember Me, so you stay signed in; Flare keeps the session so you can favourite.",
         "cookie": {
-          "startUrl": "$accountOrigin/passport",
+          "startUrl": "https://www.newgrounds.com/passport",
           "probes": [
             {
-              "url": "$accountOrigin/",
+              "url": "https://www.newgrounds.com/",
               "cookies": [
                 {
                   "name": "newgrounds_session",
@@ -61,12 +63,13 @@
         "id": "browse",
         "interaction": "Form",
         "title": "Browse without signing in",
-        "description": "Add the account with www.newgrounds.com as the server. Enter your Newgrounds username for the profile. Read-only: no favouriting.",
+        "description": "Add the account with www.newgrounds.com or your profile address as the server. Enter your Newgrounds username (not needed with a profile address). Read-only: no favouriting.",
         "fields": [
           {
             "id": "username",
             "type": "Username",
-            "label": "Newgrounds username"
+            "label": "Newgrounds username (not needed with a profile address)",
+            "required": false
           }
         ]
       }
@@ -133,7 +136,8 @@
       { "id": "art", "title": "Art", "icon": "Heart", "display": "Grid" },
       { "id": "movies", "title": "Movies", "icon": "Featured" },
       { "id": "audio", "title": "Audio", "icon": "Channel" },
-      { "id": "games", "title": "Games", "icon": "World" }
+      { "id": "games", "title": "Games", "icon": "World" },
+      { "id": "faves", "title": "Faves", "icon": "Heart" }
     ],
     "timelines": [
       {

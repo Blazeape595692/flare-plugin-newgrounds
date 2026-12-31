@@ -17,7 +17,7 @@ A [Flare](https://github.com/flaresocialapp/Flare) plugin for browsing [Newgroun
 | Profiles | Name, avatar, level and aura |
 | Favourites | Favourite and unfavourite movies, games, art and audio from your feeds, the browse tabs or a post's page (needs "Sign in on Newgrounds"). In lists the button starts unpressed, since Newgrounds lists don't say what you've already favourited. |
 | Profiles: posts | Every profile has Art, Movies, Audio and Games tabs with that creator's submissions (through www's search, filtered by creator) |
-| Your favourites | Personal builds only: run `python3 tools/build_personal.py YOUR_USERNAME` for a package with a Faves tab on your profile. Favourites live on `<you>.newgrounds.com`, which a plugin may only reach if its manifest names that exact address, so it can't be in the public package. |
+| Your favourites | Add the account with your profile address (`you.newgrounds.com`) as the server and your profile gets a Faves tab. Newgrounds only lists favourites there, and Flare only lets a plugin reach the account's own address plus www.newgrounds.com. Accounts added as www.newgrounds.com still work, just without Faves. |
 | Reviews | A post's page lists its newest reviews (up to 30) with star scores and the author's replies |
 | Ratings | A submission's score shows as a ⭐ chip (e.g. ⭐ 4.30), with the vote count on its page. It isn't tappable: voting means picking a score. |
 
@@ -32,7 +32,8 @@ A [Flare](https://github.com/flaresocialapp/Flare) plugin for browsing [Newgroun
 
 ## Add the account
 
-1. In Flare, add an account and type the full address **`www.newgrounds.com`**.
+1. In Flare, add an account and type the full address **`www.newgrounds.com`**, or your
+   profile address (**`you.newgrounds.com`**) to also get a Faves tab on your profile.
    Newgrounds won't appear in the suggested server boxes, and partial text won't find it.
 2. Choose **Sign in on Newgrounds** and log in on Newgrounds' own sign-in page, with
    **Remember Me** ticked. Flare keeps the session (not your password) and the plugin
