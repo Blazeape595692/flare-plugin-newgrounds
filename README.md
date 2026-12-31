@@ -32,9 +32,12 @@ A [Flare](https://github.com/flaresocialapp/Flare) plugin for browsing [Newgroun
 
 1. In Flare, add an account and type the full address **`www.newgrounds.com`**.
    Newgrounds won't appear in the suggested server boxes, and partial text won't find it.
-2. Choose **Sign in on Newgrounds** and log in on Newgrounds' own sign-in page. Flare
-   keeps the session (not your password) and the plugin confirms who you are with
-   Newgrounds. If your session expires, Flare asks you to sign in again.
+2. Choose **Sign in on Newgrounds** and log in on Newgrounds' own sign-in page, with
+   **Remember Me** ticked. Flare keeps the session (not your password) and the plugin
+   confirms who you are with Newgrounds. Remember Me adds Newgrounds' long-lived login
+   cookie, which Flare also saves, so you stay signed in after the short session ends.
+   If you signed in without it and keep getting asked to sign in again, remove the
+   account and add it again with Remember Me ticked.
 
    Or choose **Browse without signing in** and just enter your username: read-only, no
    favouriting.
