@@ -12,9 +12,9 @@
 // CSRF token, as the website does). The older "Browse Newgrounds" option stays for
 // read-only use without signing in.
 //
-// Limit: Flare only lets an account call the address it was added with, and user
-// pages live on <name>.newgrounds.com subdomains, so per-user post lists aren't
-// available.
+// Addresses: Flare lets an account call the address it was added with plus
+// www.newgrounds.com. Creators' posts come from www's search; favourites live on
+// <you>.newgrounds.com, so they need the account added with that profile address.
 
 // Each request gets its own limit, shorter than Flare's 30 seconds for a whole call, so a
 // slow server fails that request (a normal error) instead of the call (a plugin crash).
@@ -150,7 +150,6 @@ defineFlareSocialPlugin(guardPlugin("Newgrounds", withOpenLinks("Newgrounds", {
       async detail(request, context) {
         return { post: await fetchDetail(context, request.key) };
       },
-      // Flare's post page loads through context; it shows the post on its own.
       // Flare's post page loads through context: the post, then its reviews (with any
       // replies from the author), newest first.
       async context(request, context) {
@@ -216,7 +215,7 @@ defineFlareSocialPlugin(guardPlugin("Newgrounds", withOpenLinks("Newgrounds", {
             detailType: "unknown",
           } }], endReached: true };
         }
-        return favesPage(context, own);
+        return favesPage(context, own, request.page);
       },
     },
 
@@ -225,6 +224,7 @@ defineFlareSocialPlugin(guardPlugin("Newgrounds", withOpenLinks("Newgrounds", {
         var page = pageNumber(request.page);
         var data = await getJson(context, "/search/conduct/movies?terms=" + encodeURIComponent(request.query || "") + "&page=" + page + "&inner=1");
         var items = parseItems(htmlOf(data), context).map(toItem);
+        if (await accountCookies(context)) addFavouriteButtons(items);
         return items.length ? { items: items, olderCursor: "page:" + (page + 1), endReached: false } : { items: items, endReached: true };
       },
       async profiles(request, context) {
@@ -234,7 +234,9 @@ defineFlareSocialPlugin(guardPlugin("Newgrounds", withOpenLinks("Newgrounds", {
         return users.length ? { items: users, olderCursor: "page:" + (page + 1), endReached: false } : { items: users, endReached: true };
       },
       async discoverPosts(request, context) {
-        return listingPage(context, LISTINGS.movies, request.page);
+        var result = await listingPage(context, LISTINGS.movies, request.page);
+        if (await accountCookies(context)) addFavouriteButtons(result.items);
+        return result;
       },
       async discoverProfiles() {
         return { items: [], endReached: true }; // Newgrounds has no public "popular users" list
@@ -358,29 +360,38 @@ async function userSubmissions(context, user, type, page) {
 // ---------------------------------------------------------------- favourites
 //
 // <you>.newgrounds.com/favorites/<type> lists every favourite of that type on one page.
-// The Faves tab shows art, movies, audio and games in that order.
+// The Faves tab shows art, movies, audio and games in that order, FAVE_PAGE at a time
+// (Flare refuses a page of more than 200 items).
 
 var FAVE_TYPES = ["art", "movies", "audio", "games"];
+var FAVE_PAGE = 100;
 
-async function favesPage(context, user) {
+async function favesPage(context, user, page) {
   if (profileUser(context.origin) !== user) notFound("Unknown Newgrounds user");
   var origin = String(context.origin).replace(/\/+$/, "");
   var cookies = await accountCookies(context);
+  var cursor = page && page.direction !== "refresh" && /^faves:\d{1,6}$/.test(String(page.cursor || "")) ? String(page.cursor) : null;
+  var offset = cursor ? Number(cursor.slice(6)) : 0;
+  var failures = [];
   var pages = await Promise.all(FAVE_TYPES.map(function (type) {
     return userPage(origin, "/favorites/" + type, cookies).then(function (html) { return parseFaves(html, context); },
-      function (error) { if (type === "art") throw error; return []; });
+      function (error) { failures.push(error); return []; });
   }));
+  // One type failing (or not existing) just leaves it out; all failing is an error.
+  if (failures.length === FAVE_TYPES.length) throw failures[0];
   var seen = {};
-  var items = [];
+  var all = [];
   pages.forEach(function (list) {
     list.forEach(function (post) {
-      if (seen[post.key.id] || items.length >= 400) return;
+      if (seen[post.key.id]) return;
       seen[post.key.id] = true;
-      items.push({ type: "post", post: post });
+      all.push({ type: "post", post: post });
     });
   });
-  if (await accountCookies(context)) addFavouriteButtons(items, true);
-  return { items: items, endReached: true };
+  var items = all.slice(offset, offset + FAVE_PAGE);
+  if (cookies) addFavouriteButtons(items, true);
+  if (offset + FAVE_PAGE >= all.length) return { items: items, endReached: true };
+  return { items: items, olderCursor: "faves:" + (offset + FAVE_PAGE), endReached: false };
 }
 
 async function userPage(origin, path, cookies) {
@@ -602,7 +613,6 @@ function blogHtml(html) {
   return { html: out.length > 20000 ? out.slice(0, 20000) : out, images: images };
 }
 
-/** Feed times are "YYYY-MM-DD HH:MM:SS" in Newgrounds' US Eastern time. */
 // ------------------------------------------------------------------ reviews
 //
 // Movies, games, audio and art pages carry their newest 5 reviews; further pages are
@@ -706,6 +716,7 @@ function stars(score) {
   return "\u2605".repeat(Math.max(0, Math.min(5, full))) + "\u2606".repeat(Math.max(0, 5 - full));
 }
 
+/** Feed times are "YYYY-MM-DD HH:MM:SS" in Newgrounds' US Eastern time. */
 function feedDate(text) {
   var m = /^\s*(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})\s*$/.exec(String(text || ""));
   if (!m) return isoDate(text);

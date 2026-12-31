@@ -24,8 +24,9 @@ A [Flare](https://github.com/flaresocialapp/Flare) plugin for browsing [Newgroun
 ## Limits
 
 - Following, voting and commenting aren't supported yet.
-- **No per-user post lists.** User pages live on `<name>.newgrounds.com`, and Flare only
-  lets a plugin account use the one address it was added with.
+- Favourites need the account added with your profile address: they're only listed on
+  `<you>.newgrounds.com`, and Flare lets a plugin reach just the account's own address
+  plus www.newgrounds.com.
 - Dates in lists come from each thumbnail's upload time; opening a post shows the exact date.
 - Newgrounds has no official API for this, so the plugin reads the same pages the website
   does and may need updates if Newgrounds changes its layout.
@@ -47,8 +48,8 @@ A [Flare](https://github.com/flaresocialapp/Flare) plugin for browsing [Newgroun
    keep the replacement session Newgrounds hands out, so if Newgrounds drops it after a
    long break, favouriting asks you to sign in again while reading keeps working.
 
-   Or choose **Browse without signing in** and just enter your username: read-only, no
-   favouriting.
+   Or choose **Browse without signing in** and just enter your username (not needed when
+   you used your profile address): read-only, no favouriting.
 
 New accounts start with Featured Movies and My Feed. Add the Feed: Movies, Art, Games, Blogs and Audio tabs (and the
 other portal tabs) from Flare's tab settings. Accounts added before v0.3.0 need My Feed added there too.
