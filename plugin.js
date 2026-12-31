@@ -301,10 +301,19 @@ async function feedPage(context, start, page) {
   if (!(await sessionCookies())) unsupported("Sign in with \"Sign in on Newgrounds\" to see your feed");
   var cursor = page.direction !== "refresh" && page.cursor ? page.cursor : null;
   if (cursor && !/^\/social\/feeds\/[A-Za-z0-9\/_-]{1,300}$/.test(cursor)) cursor = null;
-  var html = await getText(context, cursor || start);
-  requireSignedIn(html);
-  var items = parseFeed(html, context).map(function (post) { return { type: "post", post: post }; });
-  var more = textOf(html, /<a href="(?:https:\/\/www\.newgrounds\.com)?(\/social\/feeds\/[A-Za-z0-9\/_-]{1,300})"[^>]*>\s*View More\s*<\/a>/);
+  var items = [];
+  var more = null;
+  // A page with nothing this plugin can show (only hidden or unknown event types)
+  // would make Flare keep asking for the next one; look a few pages ahead instead,
+  // then stop rather than loading forever.
+  for (var tries = 0; tries < 4 && !items.length; tries++) {
+    var html = await getText(context, more || cursor || start);
+    requireSignedIn(html);
+    items = parseFeed(html, context).map(function (post) { return { type: "post", post: post }; });
+    more = textOf(html, /<a href="(?:https:\/\/www\.newgrounds\.com)?(\/social\/feeds\/[A-Za-z0-9\/_-]{1,300})"[^>]*>\s*View More\s*<\/a>/);
+    if (!more) break;
+  }
+  if (!items.length) return { items: items, endReached: true };
   return more ? { items: items, olderCursor: more, endReached: false } : { items: items, endReached: true };
 }
 
@@ -366,7 +375,8 @@ function feedArtPost(path, title, pod, context) {
 function feedBlogPost(pod, context) {
   var link = pod.match(/<a href="(https:\/\/([a-z0-9_-]{1,64})\.newgrounds\.com\/news\/post\/(\d{1,12}))"[^>]*>([\s\S]*?)<\/a>/i);
   if (!link || link[2].toLowerCase() === "www") return null;
-  var by = pod.match(/<p>\s*Posted by\s*<a [^>]*>([^<]{1,64})<\/a>\s*-\s*([A-Za-z]+) (\d{1,2})(?:st|nd|rd|th)?, (\d{4})\s*<\/p>/);
+  // "Posted by <a>NAME</a> - December 27th, 2026", or a relative time ("- 4 days ago").
+  var by = pod.match(/<p>\s*Posted by\s*<a [^>]*>([^<]{1,64})<\/a>\s*-\s*([^<]{1,40}?)\s*<\/p>/);
   var start = pod.search(/<div class="ql-body[^"]*"[^>]*>/);
   var body = "";
   if (start >= 0) {
@@ -390,16 +400,32 @@ function feedBlogPost(pod, context) {
     sensitive: false,
   };
   if (by) {
-    var month = ["january", "february", "march", "april", "may", "june", "july", "august",
-      "september", "october", "november", "december"].indexOf(by[2].toLowerCase()) + 1;
-    if (month > 0) {
-      var pad = function (n) { return (n < 10 ? "0" : "") + n; };
-      post.createdAt = feedDate(by[4] + "-" + pad(month) + "-" + pad(+by[3]) + " 00:00:00");
-    }
+    var when = blogDate(by[2]);
+    if (when) post.createdAt = when;
     var name = decode(by[1]).trim();
     if (/^[A-Za-z0-9_-]{1,64}$/.test(name)) post.author = { displayName: name };
   }
   return post;
+}
+
+/** A blog byline date: "December 27th, 2026", "4 days ago", "an hour ago", "yesterday". */
+function blogDate(text) {
+  var t = String(text || "").trim().toLowerCase();
+  var abs = /^([a-z]+) (\d{1,2})(?:st|nd|rd|th)?, (\d{4})$/.exec(t);
+  if (abs) {
+    var month = ["january", "february", "march", "april", "may", "june", "july", "august",
+      "september", "october", "november", "december"].indexOf(abs[1]) + 1;
+    if (month <= 0) return null;
+    var pad = function (n) { return (n < 10 ? "0" : "") + n; };
+    return feedDate(abs[3] + "-" + pad(month) + "-" + pad(+abs[2]) + " 00:00:00");
+  }
+  if (t === "just now" || t === "today") return new Date().toISOString();
+  if (t === "yesterday") return new Date(Date.now() - 86400000).toISOString();
+  var rel = /^(\d{1,4}|an?|one) (second|minute|hour|day|week|month|year)s? ago$/.exec(t);
+  if (!rel) return null;
+  var n = /^\d/.test(rel[1]) ? Number(rel[1]) : 1;
+  var unit = { second: 1, minute: 60, hour: 3600, day: 86400, week: 604800, month: 2592000, year: 31536000 }[rel[2]];
+  return new Date(Date.now() - n * unit * 1000).toISOString();
 }
 
 var BLOG_TAGS = { p: 1, br: 1, b: 1, strong: 1, i: 1, em: 1, u: 1, s: 1, ul: 1, ol: 1, li: 1, blockquote: 1, h1: 1, h2: 1, h3: 1, h4: 1 };
