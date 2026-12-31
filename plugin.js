@@ -25,7 +25,7 @@ var ORIGIN = "https://www.newgrounds.com";
 var NG_CAPABILITIES = {
   "flare.datasource.timeline/v1": ["page"],
   "flare.datasource.post/v1": ["detail", "context", "mutate"],
-  "flare.datasource.profile/v1": ["byId", "byHandle"],
+  "flare.datasource.profile/v1": ["byId", "byHandle", "timeline"],
   "flare.datasource.search/v1": ["posts", "profiles", "discoverPosts", "discoverProfiles", "discoverHashtags"],
 };
 
@@ -181,6 +181,17 @@ defineFlareSocialPlugin(guardPlugin("Newgrounds", withOpenLinks("Newgrounds", {
         if (!profile) notFound("Newgrounds user not found");
         return profile;
       },
+      // Only in personal builds (tools/build_personal.py): your favourites live on
+      // <you>.newgrounds.com, which a plugin may only reach if its manifest names it.
+      async timeline(request, context) {
+        if (PROFILE_TABS[request.tabId]) {
+          return userSubmissions(context, String(request.profile && request.profile.id || ""), PROFILE_TABS[request.tabId], request.page);
+        }
+        if (request.tabId !== "faves") unsupported("Unknown Newgrounds profile tab");
+        var own = String(request.profile && request.profile.id || "").toLowerCase();
+        if (!own || own !== String(context.accountId || "").toLowerCase()) return { items: [], endReached: true };
+        return favesPage(context, own);
+      },
     },
 
     search: {
@@ -290,6 +301,111 @@ async function listingPage(context, path, page, games) {
   var next = offset + posts.length;
   if (!posts.length || (Number.isFinite(total) && next >= total)) return { items: posts.map(toItem), endReached: true };
   return { items: posts.map(toItem), olderCursor: "offset:" + next, endReached: false };
+}
+
+// ------------------------------------------------------------ profile posts
+//
+// A creator's submissions live on <name>.newgrounds.com, which the plugin can't reach,
+// but www's search can filter by creator: /search/conduct/<type>?terms=&user=<name>.
+// Pages hold 20; asking past the end returns the last page again, so a short page or
+// a repeat of the previous one ends the list.
+
+var PROFILE_TABS = { art: "art", movies: "movies", audio: "audio", games: "games" };
+
+async function userSubmissions(context, user, type, page) {
+  var name = String(user).toLowerCase();
+  if (!/^[a-z0-9_-]{1,64}$/.test(name)) return { items: [], endReached: true };
+  var cursor = page.direction !== "refresh" && /^\d{1,4}:[A-Za-z0-9\/_.-]{0,200}$/.test(String(page.cursor || "")) ? String(page.cursor) : null;
+  var n = cursor ? Number(cursor.split(":")[0]) : 1;
+  var previousFirst = cursor ? cursor.slice(cursor.indexOf(":") + 1) : "";
+  var data = await getJson(context, "/search/conduct/" + type + "?terms=&user=" + encodeURIComponent(name) + "&page=" + n + "&inner=1");
+  var posts = parseItems(htmlOf(data), context);
+  if (type === "games") posts.forEach(function (p) { p.detailType = "link"; });
+  var first = posts[0] ? posts[0].key.id : "";
+  if (!posts.length || (previousFirst && first === previousFirst)) return { items: [], endReached: true };
+  var items = posts.map(toItem);
+  if (await accountCookies(context)) addFavouriteButtons(items);
+  if (posts.length < 20) return { items: items, endReached: true };
+  return { items: items, olderCursor: (n + 1) + ":" + first, endReached: false };
+}
+
+// ---------------------------------------------------------------- favourites
+//
+// <you>.newgrounds.com/favorites/<type> lists every favourite of that type on one page.
+// The Faves tab shows art, movies, audio and games in that order.
+
+var FAVE_TYPES = ["art", "movies", "audio", "games"];
+
+async function favesPage(context, user) {
+  if (!/^[a-z0-9_-]{1,64}$/.test(user)) notFound("Unknown Newgrounds user");
+  var origin = "https://" + user + ".newgrounds.com";
+  var cookies = await accountCookies(context);
+  var pages = await Promise.all(FAVE_TYPES.map(function (type) {
+    return userPage(origin, "/favorites/" + type, cookies).then(function (html) { return parseFaves(html, context); },
+      function (error) { if (type === "art") throw error; return []; });
+  }));
+  var seen = {};
+  var items = [];
+  pages.forEach(function (list) {
+    list.forEach(function (post) {
+      if (seen[post.key.id] || items.length >= 400) return;
+      seen[post.key.id] = true;
+      items.push({ type: "post", post: post });
+    });
+  });
+  if (await accountCookies(context)) addFavouriteButtons(items, true);
+  return { items: items, endReached: true };
+}
+
+async function userPage(origin, path, cookies) {
+  var request = { url: origin + path, headers: { Accept: "text/html" }, timeoutMillis: REQUEST_TIMEOUT_MS };
+  if (cookies && cookies.length) request.cookies = cookies;
+  var response;
+  try {
+    response = await flare.http.request(request);
+  } catch (error) {
+    if (!(error && error.__flarePluginErrorV1 !== undefined)) fail("Network", "Could not reach your Newgrounds favourites");
+    throw error;
+  }
+  if (response.status === 404) notFound("Not found on Newgrounds");
+  if (response.status < 200 || response.status >= 300) fail("Remote", "Newgrounds returned HTTP " + response.status);
+  return String(response.body || "");
+}
+
+/** Favourite entries: links to submissions with their title, cover, author and score. */
+function parseFaves(html, context) {
+  var re = /<a href="https:\/\/www\.newgrounds\.com\/(art\/view\/[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+|portal\/view\/\d+|audio\/listen\/\d+)"([^>]*)>/g;
+  var hits = [];
+  var m;
+  while ((m = re.exec(html))) {
+    if (!/\btitle="/.test(m[2])) continue; // the entry's own link carries its title
+    hits.push({ index: m.index, path: m[1], attrs: m[2] });
+  }
+  var out = [];
+  hits.forEach(function (hit, i) {
+    var chunk = html.slice(hit.index, i + 1 < hits.length ? hits[i + 1].index : Math.min(html.length, hit.index + 4000));
+    var title = decode(attr(hit.attrs, "title")) || "Untitled";
+    var image = httpsUrl(decode(textOf(chunk, /<img[^>]*?\ssrc="([^"]+)"/)));
+    var author = decode(textOf(chunk, /item-details-username">\s*by\s+([^<]+?)\s*</) ||
+      textOf(chunk, /class="item-author"[\s\S]*?<strong>([^<]+)<\/strong>/) || "").trim();
+    var restricted = /is-restricted|content-restricted/.test(chunk);
+    var post = {
+      key: { id: hit.path, host: originHost(context.origin) },
+      createdAt: timeFromUrl(image),
+      content: { format: "html", value: "<p><b>" + esc(title) + "</b></p>" +
+        (restricted && !image ? "<p><small>Adult content: verify your age on Newgrounds to see it.</small></p>" : "") },
+      url: ORIGIN + "/" + hit.path,
+      media: [],
+      sensitive: restricted,
+    };
+    if (/^portal\/view\//.test(hit.path) && /item-portalsubmission-game|\bgame\b/i.test(hit.attrs)) post.detailType = "link";
+    if (/^[A-Za-z0-9_-]{1,64}$/.test(author)) post.author = userProfile(author, null, context);
+    if (image) post.media.push({ id: hit.path + "#cover", type: "image", url: image, description: title });
+    var chip = ratingChip(textOf(chunk, /title="Score: ([0-9.]+)\/5\.00"/), 0);
+    if (chip) post.emojiReactions = [chip];
+    out.push(post);
+  });
+  return out;
 }
 
 // ------------------------------------------------------------------- feed
@@ -658,11 +774,11 @@ function ratingChip(score, votes) {
 // Signed-in timelines get a like (favourite) button on movies, games, art and audio.
 // Lists don't say whether you've already favourited something, so it starts unpressed;
 // pressing it again then just shows it as favourited.
-function addFavouriteButtons(items) {
+function addFavouriteButtons(items, alreadyFavourited) {
   asArray(items).forEach(function (item) {
     var post = item && item.post;
     if (!post || post.actions || !FAVOURITABLE.test(String(post.key && post.key.id))) return;
-    post.actions = [{ action: "Favourite", active: false }];
+    post.actions = [alreadyFavourited ? { action: "Unfavourite", active: true } : { action: "Favourite", active: false }];
   });
 }
 

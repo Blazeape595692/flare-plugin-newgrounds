@@ -3,7 +3,7 @@
   "schemaVersion": 1,
   "apiVersion": 1,
   "id": "dev.flareplugins.newgrounds",
-  "version": "0.4.12",
+  "version": "0.4.13",
   "name": "Newgrounds",
   "description": "Browse Newgrounds movies, games, art and audio in Flare, and favourite when signed in",
   "permissions": {
@@ -92,7 +92,8 @@
       "flare.datasource.profile/v1": {
         "operations": {
           "byId": {},
-          "byHandle": {}
+          "byHandle": {},
+          "timeline": { "directions": ["refresh", "older"] }
         }
       },
       "flare.datasource.search/v1": {
@@ -128,6 +129,12 @@
         }
       }
     },
+    "profileTabs": [
+      { "id": "art", "title": "Art", "icon": "Heart", "display": "Grid" },
+      { "id": "movies", "title": "Movies", "icon": "Featured" },
+      { "id": "audio", "title": "Audio", "icon": "Channel" },
+      { "id": "games", "title": "Games", "icon": "World" }
+    ],
     "timelines": [
       {
         "id": "movies",

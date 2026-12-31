@@ -16,6 +16,8 @@ A [Flare](https://github.com/flaresocialapp/Flare) plugin for browsing [Newgroun
 | Search | Movies and people |
 | Profiles | Name, avatar, level and aura |
 | Favourites | Favourite and unfavourite movies, games, art and audio from your feeds, the browse tabs or a post's page (needs "Sign in on Newgrounds"). In lists the button starts unpressed, since Newgrounds lists don't say what you've already favourited. |
+| Profiles: posts | Every profile has Art, Movies, Audio and Games tabs with that creator's submissions (through www's search, filtered by creator) |
+| Your favourites | Personal builds only: run `python3 tools/build_personal.py YOUR_USERNAME` for a package with a Faves tab on your profile. Favourites live on `<you>.newgrounds.com`, which a plugin may only reach if its manifest names that exact address, so it can't be in the public package. |
 | Reviews | A post's page lists its newest reviews (up to 30) with star scores and the author's replies |
 | Ratings | A submission's score shows as a ⭐ chip (e.g. ⭐ 4.30), with the vote count on its page. It isn't tappable: voting means picking a score. |
 
